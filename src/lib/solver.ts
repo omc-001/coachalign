@@ -7,10 +7,9 @@ export interface Plan { bay: number | null; berths: number[]; assignments: Recor
 export interface SolveInput { passengers: ParsedPassenger[]; layout: CoachLayout; blockedBerths?: Set<number>; lockedBay?: number | null }
 
 const reasonFor = (offered: BerthType, target: BerthType, delta: number): string => {
-  if (delta > 0) return `Upgrade for them — they trade ${target} for your ${offered}.`;
-  if (delta === 0 && offered === target) return `Exact same berth type (${offered} ⇄ ${target}) — zero downgrade.`;
-  if (delta === 0) return `Similar comfort level (${offered} ⇄ ${target}).`;
-  return `Tougher ask — they give up ${target} for ${offered}. Ask politely or tap 'They said No' for Plan B.`;
+  if (delta > 0) return `Sweet deal for them — they upgrade from ${target} to your ${offered}.`;
+  if (delta === 0) return `It's an equal swap (${offered} ⇄ ${target}) with no downgrade.`;
+  return `We'd really appreciate it if it's convenient for you!`;
 };
 function makeAsk(offeredBerth: number, targetBerth: number): Ask {
   const offered = berthType(offeredBerth), target = berthType(targetBerth);
@@ -53,6 +52,7 @@ function compareBerths(a: number[], b: number[]): number {
 
 export function solve({ passengers, layout, blockedBerths = new Set(), lockedBay = null }: SolveInput): Plan {
   const maxBerths = layoutInfo[layout].maxBerths;
+  if (passengers.length === 0 || passengers.length > 8) return { bay: null, berths: [], assignments: {}, asks: [], totalCost: 0, empty: true, internalSwaps: false };
   const family = new Set(passengers.map(p => p.currentBerth));
   const lowerCount = passengers.filter(p => p.needsLower).length;
   const bays = lockedBay ? [lockedBay] : Array.from({ length: maxBerths / 8 }, (_, i) => i + 1);
@@ -65,10 +65,19 @@ export function solve({ passengers, layout, blockedBerths = new Set(), lockedBay
       const offered = [...family].filter(n => !set.includes(n)).sort((a, b) => a - b);
       const asks = match(offered, targets).sort((a, b) => askOrder[a.kind] - askOrder[b.kind] || a.targetBerth - b.targetBerth);
       const assignments: Record<string, number> = {};
-      passengers.filter(p => set.includes(p.currentBerth)).forEach(p => { assignments[p.id] = p.currentBerth; });
-      const remaining = set.filter(n => !Object.values(assignments).includes(n));
+      const remaining = [...set];
+      for (const p of passengers.filter(p => p.needsLower)) {
+        const currentIndex = remaining.indexOf(p.currentBerth);
+        const index = currentIndex >= 0 && ['LB', 'SL'].includes(berthType(p.currentBerth)) ? currentIndex : remaining.findIndex(n => ['LB', 'SL'].includes(berthType(n)));
+        if (index < 0) { assignments[p.id] = -1; continue; }
+        assignments[p.id] = remaining.splice(index, 1)[0]!;
+      }
+      for (const p of passengers.filter(p => !p.needsLower)) {
+        const index = remaining.indexOf(p.currentBerth);
+        if (index >= 0) assignments[p.id] = remaining.splice(index, 1)[0]!;
+      }
       for (const p of passengers.filter(p => assignments[p.id] === undefined)) {
-        let index = p.needsLower ? remaining.findIndex(n => ['LB', 'SL'].includes(berthType(n))) : 0;
+        let index = remaining.findIndex(n => !['LB', 'SL'].includes(berthType(n)));
         if (index < 0) index = 0;
         assignments[p.id] = remaining.splice(index, 1)[0]!;
       }
