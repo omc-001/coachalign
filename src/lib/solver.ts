@@ -8,6 +8,7 @@ export interface SolveInput { passengers: ParsedPassenger[]; layout: CoachLayout
 
 const reasonFor = (offered: BerthType, target: BerthType, delta: number): string => {
   if (delta > 0) return `Sweet deal for them — they upgrade from ${target} to your ${offered}.`;
+  if (delta === 0 && offered !== target && [offered, target].every(type => type === 'UB' || type === 'SU')) return 'Both are upper berths, but one is on the side.';
   if (delta === 0) return `It's an equal swap (${offered} ⇄ ${target}) with no downgrade.`;
   return `We'd really appreciate it if it's convenient for you!`;
 };
@@ -58,7 +59,7 @@ export function solve({ passengers, layout, blockedBerths = new Set(), lockedBay
   const bays = lockedBay ? [lockedBay] : Array.from({ length: maxBerths / 8 }, (_, i) => i + 1);
   const plans: Plan[] = [];
   for (const bay of bays) {
-    const available = Array.from({ length: 8 }, (_, i) => (bay - 1) * 8 + i + 1).filter(n => n <= maxBerths && !blockedBerths.has(n));
+    const available = Array.from({ length: 8 }, (_, i) => (bay - 1) * 8 + i + 1).filter(n => n <= maxBerths && (!blockedBerths.has(n) || family.has(n)));
     for (const set of combinations(available, passengers.length)) {
       if (set.filter(n => ['LB', 'SL'].includes(berthType(n))).length < lowerCount) continue;
       const targets = set.filter(n => !family.has(n));
@@ -87,3 +88,4 @@ export function solve({ passengers, layout, blockedBerths = new Set(), lockedBay
   plans.sort((a, b) => a.asks.length - b.asks.length || a.totalCost - b.totalCost || sideCount(a.berths) - sideCount(b.berths) || compareBerths(a.berths, b.berths));
   return plans[0] ?? { bay: null, berths: [], assignments: {}, asks: [], totalCost: 0, empty: true, internalSwaps: false };
 }
+
